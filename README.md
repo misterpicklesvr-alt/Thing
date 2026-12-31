@@ -91,19 +91,8 @@ Drop `CustomPowers-1.0.0.jar` into your server's `plugins/` folder (Paper or a P
 - Abilities that fail (no target, blocked teleport) don't use up their cooldown.
 - Spigot is not supported (uses Paper's action bar API).
 
-## Ultimates (30 hits to charge; replaces the old double damage)
-| Power | Ultimate | How to use it |
-|---|---|---|
-| Pyromancer | Meteor Storm | Look up + offhand key |
-| Stormcaller | Thunderstorm | Jump + offhand key |
-| Frostbinder | Absolute Zero | Hold sneak 2s |
-| Verdant | World Tree | Look down + offhand key |
-| Shadow | Eclipse | Double-tap sneak |
-| Gale | Hurricane | Jump, then sneak in mid-air |
-| Terra | Earthshatter | Sneak + punch the ground |
-| Aqua | Tsunami | Sprint + offhand key |
-| Vampire | Blood Moon | Sneak + drop key, holding an item |
-| Lightbringer | Divine Judgement | Look up + hold sneak |
+## Ultimates
+50 hits to charge, then **double-tap sneak**. 3 minute cooldown after each use.
 
 `/dusk bar` cycles the meter (Off, Big, Small, Tiny). Logos: put `DuskLogos.zip` in your resource packs
 folder and run `/dusk logos`, or set it as the server resource pack (turns on automatically).

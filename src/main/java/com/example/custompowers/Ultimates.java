@@ -29,16 +29,16 @@ final class Ultimates {
     record Info(String name, int seconds, String how) {}
 
     private static final Map<String, Info> INFO = Map.of(
-            "pyromancer", new Info("Meteor Storm", 7, "Look up and press your offhand key"),
-            "stormcaller", new Info("Thunderstorm", 6, "Jump and press your offhand key"),
-            "frostbinder", new Info("Absolute Zero", 5, "Hold sneak for 2 seconds"),
-            "verdant", new Info("World Tree", 8, "Look down and press your offhand key"),
+            "pyromancer", new Info("Meteor Storm", 7, "Double-tap sneak"),
+            "stormcaller", new Info("Thunderstorm", 6, "Double-tap sneak"),
+            "frostbinder", new Info("Absolute Zero", 5, "Double-tap sneak"),
+            "verdant", new Info("World Tree", 8, "Double-tap sneak"),
             "shadow", new Info("Eclipse", 8, "Double-tap sneak"),
-            "gale", new Info("Hurricane", 6, "Jump, then sneak in mid-air"),
-            "terra", new Info("Earthshatter", 2, "Sneak and punch the ground"),
-            "aqua", new Info("Tsunami", 3, "Sprint and press your offhand key"),
-            "vampire", new Info("Blood Moon", 10, "Sneak and press drop while holding an item"),
-            "lightbringer", new Info("Divine Judgement", 3, "Look up and hold sneak"));
+            "gale", new Info("Hurricane", 6, "Double-tap sneak"),
+            "terra", new Info("Earthshatter", 2, "Double-tap sneak"),
+            "aqua", new Info("Tsunami", 3, "Double-tap sneak"),
+            "vampire", new Info("Blood Moon", 10, "Double-tap sneak"),
+            "lightbringer", new Info("Divine Judgement", 3, "Double-tap sneak"));
 
     static Info info(String id) {
         return INFO.get(id);
@@ -91,20 +91,6 @@ final class Ultimates {
                 each.accept(t++);
             }
         }.runTaskTimer(CustomPowers.get(), 0L, 1L);
-    }
-
-    /** Wind-up effect for the two hold-to-cast ultimates. */
-    static void charging(Player p, String id, int t) {
-        Location l = p.getLocation();
-        boolean frost = id.equals("frostbinder");
-        double a = t * 0.5;
-        double r = Math.max(0.4, 2.5 - t * 0.06);
-        for (int k = 0; k < 3; k++) {
-            double b = a + k * 2 * Math.PI / 3;
-            fx(l.clone().add(Math.cos(b) * r, t * 0.05, Math.sin(b) * r),
-                    frost ? Particle.SNOWFLAKE : Particle.END_ROD, 1, 0, null);
-        }
-        if (t % 5 == 0) sound(l, Sound.BLOCK_NOTE_BLOCK_CHIME, 0.8f, 0.6f + t * 0.03f);
     }
 
     static void run(Player p, String id) {

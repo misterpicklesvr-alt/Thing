@@ -150,6 +150,7 @@ public final class CustomPowers extends JavaPlugin {
         saveConfig();
         for (Player player : getServer().getOnlinePlayers()) {
             setPower(player, null); // also removes passives and cooldowns
+            Ultimate.clearCooldown(player);
             clearState(player);
             player.setGravity(true);
             player.clearTitle();
@@ -256,7 +257,7 @@ public final class CustomPowers extends JavaPlugin {
         Component bar = Component.text("|".repeat(filled), st.color())
                 .append(Component.text("|".repeat(BAR_SEGMENTS - filled), EMPTY_SEGMENT));
         Component status = remaining == 0
-                ? Component.text("READY", st.color(), TextDecoration.BOLD)
+                ? Component.text("ready", st.color())
                 : Component.text(((remaining + 999) / 1000) + "s", NamedTextColor.GRAY);
 
         Component badge = slot == 1 && Logos.on(player)

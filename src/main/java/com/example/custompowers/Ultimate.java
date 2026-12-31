@@ -8,25 +8,18 @@ import net.kyori.adventure.title.Title;
 import org.bukkit.GameMode;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
-import org.bukkit.block.BlockFace;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
 import org.bukkit.event.entity.PlayerDeathEvent;
-import org.bukkit.event.player.PlayerDropItemEvent;
-import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.player.PlayerToggleSneakEvent;
-import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.persistence.PersistentDataType;
-import org.bukkit.scheduler.BukkitRunnable;
 
 import java.time.Duration;
 import java.util.HashMap;
@@ -35,7 +28,10 @@ import java.util.UUID;
 
 /** Land 30 hits to charge, then use your power's own gesture to unleash it. Also draws the charge meter. */
 final class Ultimate implements Listener {
-    static final int HITS = 30;
+    static final int HITS = 50;
+    static final int COOLDOWN_SECONDS = 180;
+    /** Players already told that their ultimate is ready. */
+    private static final java.util.Set<UUID> told = new java.util.HashSet<>();
     static final String[] BAR_NAMES = {"OFF", "Big", "Small", "Tiny"};
 
     private static final Map<UUID, Long> activeUntil = new HashMap<>();
@@ -56,6 +52,25 @@ final class Ultimate implements Listener {
         return activeUntil.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis();
     }
 
+    private static NamespacedKey cooldownKey() {
+        return new NamespacedKey(CustomPowers.get(), "ult_cooldown");
+    }
+
+    /** Milliseconds left before the ultimate can be used again (saved, so relogging doesn't skip it). */
+    static long cooldownLeft(Player p) {
+        long until = p.getPersistentDataContainer().getOrDefault(cooldownKey(), PersistentDataType.LONG, 0L);
+        return Math.max(0L, until - System.currentTimeMillis());
+    }
+
+    static void clearCooldown(Player p) {
+        p.getPersistentDataContainer().remove(cooldownKey());
+    }
+
+    private static String clock(long ms) {
+        long s = (ms + 999) / 1000;
+        return String.format("%d:%02d", s / 60, s % 60);
+    }
+
     static int hits(Player p) {
         return p.getPersistentDataContainer().getOrDefault(hitsKey(), PersistentDataType.INTEGER, 0);
     }
@@ -69,13 +84,6 @@ final class Ultimate implements Listener {
         if (power == null || active(p) || ready(p)) return;
         int count = hits(p) + 1;
         p.getPersistentDataContainer().set(hitsKey(), PersistentDataType.INTEGER, count);
-        if (count < HITS) return;
-        Ultimates.Info info = Ultimates.info(power.id());
-        p.showTitle(Title.title(Component.text("ULTIMATE READY", NamedTextColor.GOLD, TextDecoration.BOLD),
-                Component.text(info.how(), NamedTextColor.YELLOW),
-                Title.Times.times(Duration.ZERO, Duration.ofSeconds(3), Duration.ofMillis(500))));
-        p.sendMessage(Component.text(info.name() + " is ready. " + info.how() + ".", NamedTextColor.GOLD));
-        p.playSound(p.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 1f, 1.4f);
     }
 
     /** Fires the ultimate if it is charged. Returns true if it went off. */
@@ -84,6 +92,10 @@ final class Ultimate implements Listener {
         Power power = plugin.powerOf(p);
         if (power == null || !power.id().equals(powerId) || !ready(p) || p.isDead()
                 || p.getGameMode() == GameMode.SPECTATOR || plugin.rolling.contains(p.getUniqueId())) return false;
+        if (cooldownLeft(p) > 0) return false;
+        p.getPersistentDataContainer().set(cooldownKey(), PersistentDataType.LONG,
+                System.currentTimeMillis() + COOLDOWN_SECONDS * 1000L);
+        told.remove(p.getUniqueId());
         p.getPersistentDataContainer().remove(hitsKey());
         Ultimates.Info info = Ultimates.info(powerId);
         activeUntil.put(p.getUniqueId(), System.currentTimeMillis() + info.seconds() * 1000L);
@@ -99,80 +111,24 @@ final class Ultimate implements Listener {
         return power == null ? "" : power.id();
     }
 
-    // ------------------------------------------------------------ activation gestures
-
-    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
-    public void onSwap(PlayerSwapHandItemsEvent e) {
-        Player p = e.getPlayer();
-        String id = idOf(p);
-        float pitch = p.getLocation().getPitch(); // -90 is straight up, 90 straight down
-        boolean matches = switch (id) {
-            case "pyromancer" -> pitch < -60;
-            case "verdant" -> pitch > 60;
-            case "stormcaller" -> airborne(p);
-            case "aqua" -> p.isSprinting();
-            default -> false;
-        };
-        if (matches && unleash(p, id)) e.setCancelled(true);
-    }
-
-    @SuppressWarnings("deprecation") // isOnGround is client-reported, which is fine for a gesture
-    private static boolean airborne(Player p) {
-        return !p.isOnGround() && !p.isInWater() && !p.isFlying() && !p.isClimbing();
-    }
+    // ------------------------------------------------------------ activation: double-tap sneak
 
     @EventHandler(ignoreCancelled = true)
     public void onSneak(PlayerToggleSneakEvent e) {
         if (!e.isSneaking()) return;
         Player p = e.getPlayer();
-        String id = idOf(p);
-        if (!ready(p)) return;
-        if (id.equals("shadow")) {
-            long now = System.currentTimeMillis();
-            Long last = lastSneak.put(p.getUniqueId(), now);
-            if (last != null && now - last < 450) unleash(p, id);
-        } else if (id.equals("gale")) {
-            if (airborne(p)) unleash(p, id);
-        } else if (id.equals("frostbinder")) {
-            hold(p, id, 40);
-        } else if (id.equals("lightbringer")) {
-            hold(p, id, 30);
+        long now = System.currentTimeMillis();
+        Long last = lastSneak.put(p.getUniqueId(), now);
+        if (last == null || now - last >= 450) return;
+        lastSneak.remove(p.getUniqueId()); // a third tap starts a new pair
+        Power power = CustomPowers.get().powerOf(p);
+        if (power == null) return;
+        if (cooldownLeft(p) > 0) {
+            CustomPowers.get().flash(p, Component.text("Ultimate on cooldown " + clock(cooldownLeft(p)),
+                    NamedTextColor.RED));
+            return;
         }
-    }
-
-    /** Fires once the player has kept sneaking (and, for Lightbringer, looking up) for long enough. */
-    private void hold(Player p, String id, int ticks) {
-        new BukkitRunnable() {
-            int t = 0;
-
-            @Override
-            public void run() {
-                if (!p.isOnline() || !p.isSneaking() || !ready(p)
-                        || (id.equals("lightbringer") && p.getLocation().getPitch() > -45)) {
-                    cancel();
-                    return;
-                }
-                Ultimates.charging(p, id, t);
-                if (++t >= ticks) {
-                    unleash(p, id);
-                    cancel();
-                }
-            }
-        }.runTaskTimer(CustomPowers.get(), 0L, 1L);
-    }
-
-    @EventHandler
-    public void onPunch(PlayerInteractEvent e) {
-        Player p = e.getPlayer();
-        if (e.getHand() != EquipmentSlot.HAND || !p.isSneaking() || !idOf(p).equals("terra")) return;
-        if (e.getAction() != Action.LEFT_CLICK_BLOCK || e.getBlockFace() != BlockFace.UP) return;
-        if (unleash(p, "terra")) e.setCancelled(true);
-    }
-
-    @EventHandler(ignoreCancelled = true)
-    public void onDrop(PlayerDropItemEvent e) {
-        Player p = e.getPlayer();
-        if (p.isSneaking() && idOf(p).equals("vampire") && unleash(p, "vampire")) e.setCancelled(true);
+        unleash(p, power.id());
     }
 
     // ------------------------------------------------------------ state and meter
@@ -180,6 +136,7 @@ final class Ultimate implements Listener {
     static void reset(Player p) {
         p.getPersistentDataContainer().remove(hitsKey());
         activeUntil.remove(p.getUniqueId());
+        told.remove(p.getUniqueId());
     }
 
     /** 0 off, 1 big boss bar, 2 small meter on the action bar, 3 tiny percentage. */
@@ -202,7 +159,8 @@ final class Ultimate implements Listener {
             long left = activeUntil.get(p.getUniqueId()) - System.currentTimeMillis();
             return Component.text("   ★ " + ((left + 999) / 1000) + "s", NamedTextColor.GOLD);
         }
-        if (ready(p)) return Component.text("   ★ READY", NamedTextColor.GOLD, TextDecoration.BOLD);
+        if (cooldownLeft(p) > 0) return Component.text("   ★ cooldown " + clock(cooldownLeft(p)), NamedTextColor.GRAY);
+        if (ready(p)) return Component.text("   ★ ready", NamedTextColor.GOLD);
         if (style == 3) return Component.text("   ★ " + hits(p) * 100 / HITS + "%", NamedTextColor.LIGHT_PURPLE);
         int filled = hits(p) * 5 / HITS;
         return Component.text("   ★ " + "|".repeat(filled), NamedTextColor.LIGHT_PURPLE)
@@ -217,6 +175,12 @@ final class Ultimate implements Listener {
     /** Called a few times a second by the HUD task. */
     static void updateBar(Player p) {
         Power power = CustomPowers.get().powerOf(p);
+        // Small "ready" notice once, when both the charge and the cooldown are done
+        if (power != null && ready(p) && cooldownLeft(p) == 0 && !CustomPowers.get().rolling.contains(p.getUniqueId())
+                && told.add(p.getUniqueId())) {
+            CustomPowers.get().flash(p, Component.text("Ultimate ready: double-tap sneak", NamedTextColor.GOLD));
+            p.playSound(p.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 1f, 1.4f);
+        }
         if (barStyle(p) != 1 || power == null || CustomPowers.get().rolling.contains(p.getUniqueId())) {
             hideBar(p);
             return;
@@ -232,9 +196,13 @@ final class Ultimate implements Listener {
             bar.name(Component.text(info.name() + " " + ((left + 999) / 1000) + "s", NamedTextColor.GOLD));
             bar.color(BossBar.Color.YELLOW);
             bar.progress(Math.min(1f, left / (info.seconds() * 1000f)));
+        } else if (cooldownLeft(p) > 0) {
+            bar.name(Component.text(info.name() + " on cooldown " + clock(cooldownLeft(p)), NamedTextColor.GRAY));
+            bar.color(BossBar.Color.RED);
+            bar.progress(Math.min(1f, cooldownLeft(p) / (COOLDOWN_SECONDS * 1000f)));
         } else {
             bar.name(ready(p)
-                    ? Component.text(info.name() + " READY: " + info.how(), NamedTextColor.GOLD)
+                    ? Component.text(info.name() + " ready: double-tap sneak", NamedTextColor.GOLD)
                     : Component.text(info.name() + " " + hits(p) + "/" + HITS, NamedTextColor.LIGHT_PURPLE));
             bar.color(ready(p) ? BossBar.Color.YELLOW : BossBar.Color.PURPLE);
             bar.progress(Math.min(1f, hits(p) / (float) HITS));
@@ -261,5 +229,6 @@ final class Ultimate implements Listener {
     public void onQuit(PlayerQuitEvent e) {
         activeUntil.remove(e.getPlayer().getUniqueId());
         lastSneak.remove(e.getPlayer().getUniqueId());
+        told.remove(e.getPlayer().getUniqueId());
     }
 }
