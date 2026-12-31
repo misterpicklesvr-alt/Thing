@@ -60,14 +60,18 @@ final class Fx {
      * Lethal hits go through real damage so kill credit, drops and death messages still work.
      */
     static void damage(Player src, LivingEntity target, double hearts) {
+        damage(src, target, hearts, true);
+    }
+
+    /** {@code counts} = whether this hit charges the ultimate. */
+    static void damage(Player src, LivingEntity target, double hearts, boolean counts) {
         if (target.isDead() || !target.isValid()) return;
         if (target instanceof Player pl && pl.getGameMode() == GameMode.CREATIVE) return;
 
         Flair.impact(src, target);
 
-        CustomPowers plugin = CustomPowers.get();
-        double amount = hearts * 2.0 * plugin.ultimate.multiplier(src);
-        plugin.ultimate.abilityHit(src, target);
+        double amount = hearts * 2.0;
+        if (counts) Ultimate.hit(src);
         double absorb = target.getAbsorptionAmount();
         double health = target.getHealth();
 
@@ -76,7 +80,12 @@ final class Fx {
             DamageSource source = DamageSource.builder(DamageType.MAGIC)
                     .withCausingEntity(src).withDirectEntity(src).build();
             target.setNoDamageTicks(0);
-            target.damage(100000.0, source);
+            Ultimate.abilityDamage = true;
+            try {
+                target.damage(100000.0, source);
+            } finally {
+                Ultimate.abilityDamage = false;
+            }
             return;
         }
 

@@ -36,6 +36,8 @@ public final class PowerCommand implements CommandExecutor, TabCompleter {
         msg(s, p.displayName(), NamedTextColor.GOLD);
         msg(s, (keys ? "  [Offhand key] " : "  ") + p.damage().name() + " (" + p.damage().cooldownSeconds() + "s cooldown)", NamedTextColor.RED);
         msg(s, (keys ? "  [Sneak + Offhand key] " : "  ") + p.utility().name() + " (" + p.utility().cooldownSeconds() + "s cooldown)", NamedTextColor.AQUA);
+        Ultimates.Info ult = Ultimates.info(p.id());
+        msg(s, "  [Ultimate] " + ult.name() + ": " + ult.how(), NamedTextColor.YELLOW);
         List<Powers.Passive> passives = Powers.passives(p.id());
         if (!passives.isEmpty()) {
             StringBuilder sb = new StringBuilder("  [Passive] ");
@@ -64,6 +66,18 @@ public final class PowerCommand implements CommandExecutor, TabCompleter {
                 Power p = plugin.powerOf(self);
                 if (p == null) msg(sender, "You have no power. Ask an admin or see /dusk list.", NamedTextColor.YELLOW);
                 else describe(sender, p);
+            }
+            case "bar", "logos" -> {
+                if (!(sender instanceof Player self)) {
+                    msg(sender, "Only players can use this.", NamedTextColor.RED);
+                } else if (args[0].equalsIgnoreCase("bar")) {
+                    Ultimate.cycleBar(self);
+                    msg(self, "Ultimate bar: " + Ultimate.BAR_NAMES[Ultimate.barStyle(self)], NamedTextColor.GREEN);
+                } else {
+                    Logos.set(self, !Logos.on(self));
+                    msg(self, Logos.on(self) ? "Logos on (needs the Dusk resource pack)." : "Logos off.",
+                            NamedTextColor.GREEN);
+                }
             }
             case "offhandkey" -> {
                 if (!(sender instanceof Player self)) {
@@ -183,7 +197,7 @@ public final class PowerCommand implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1) {
-            out.addAll(List.of("start", "stop", "gui", "list", "info", "offhandkey", "trust", "untrust", "set", "clear"));
+            out.addAll(List.of("start", "stop", "gui", "list", "info", "offhandkey", "bar", "logos", "trust", "untrust", "set", "clear"));
         } else if (args.length == 2 && args[0].equalsIgnoreCase("set")) {
             Powers.all().forEach(p -> out.add(p.id()));
         } else if ((args.length == 3 && args[0].equalsIgnoreCase("set"))
